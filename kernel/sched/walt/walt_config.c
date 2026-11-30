@@ -90,6 +90,12 @@ static void walt_config_redwood(void)
 	sysctl_em_inflate_pct = 130;
 	sysctl_em_inflate_thres = 0;
 	sysctl_sched_min_task_util_for_colocation = 50;
+
+	/*
+	 * Size demand on the last window alone, so the clock drops in the
+	 * next window once the work stops instead of holding the average.
+	 */
+	sysctl_sched_window_stats_policy = WINDOW_STATS_RECENT;
 	sysctl_sched_idle_enough = 40;
 	sysctl_sched_cluster_util_thres_pct = 50;
 	for (i = 0; i < MAX_CLUSTERS; i++) {

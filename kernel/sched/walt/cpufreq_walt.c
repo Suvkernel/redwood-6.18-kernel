@@ -980,6 +980,8 @@ static void waltgov_redwood_zones(struct waltgov_tunables *tunables,
 	tunables->zone_util_pct[1][1] = 95;
 	if (id < 2)
 		tunables->up_rate_limit_us = 2000;
+	/* No clock floor just because the top-app group is running. */
+	tunables->rtg_boost_freq = 0;
 	update_util_inflate_factor(tunables, wg_policy);
 	cluster_zones_initialized[id] = 1;
 }
@@ -1454,7 +1456,6 @@ static int waltgov_init(struct cpufreq_policy *policy)
 			-1, sizeof(tunables->zone_util_pct));
 
 	memset(wg_policy->zone_util, -1, sizeof(wg_policy->zone_util));
-	waltgov_redwood_zones(tunables, wg_policy);
 
 	if (is_min_possible_cluster_cpu(policy->cpu))
 		tunables->rtg_boost_freq = DEFAULT_SILVER_RTG_BOOST_FREQ;
@@ -1462,6 +1463,8 @@ static int waltgov_init(struct cpufreq_policy *policy)
 		tunables->rtg_boost_freq = DEFAULT_PRIME_RTG_BOOST_FREQ;
 	else
 		tunables->rtg_boost_freq = DEFAULT_GOLD_RTG_BOOST_FREQ;
+
+	waltgov_redwood_zones(tunables, wg_policy);
 
 	policy->governor_data = wg_policy;
 	wg_policy->tunables = tunables;
