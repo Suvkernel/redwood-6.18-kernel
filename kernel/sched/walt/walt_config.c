@@ -59,9 +59,10 @@ static void walt_config_redwood(void)
 	sysctl_sched_task_unfilter_period = 20000000;
 	sysctl_sched_conservative_pl = 1;
 
-	/* 5.4: input_boost_freq "0:1324800", input_boost_ms 120 */
-	sysctl_input_boost_freq[0] = 1324800;
-	sysctl_input_boost_ms = 120;
+	/*
+	 * 5.4's post_boot boosted the little cores to 1.32 GHz for 120 ms on
+	 * input. The power HAL's touch boost covers that here, so leave it off.
+	 */
 
 	/*
 	 * Smart freq: keep short bursts and light load off the top OPPs,
