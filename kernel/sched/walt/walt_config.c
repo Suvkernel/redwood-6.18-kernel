@@ -75,6 +75,20 @@ static void walt_config_redwood(void)
 	}
 
 	/*
+	 * Let the little cores go to deep idle as soon as they run out of
+	 * work (busy hysteresis only on gold and prime), and pack light load
+	 * onto fewer CPUs a little longer (idle enough 40, cluster util
+	 * threshold 50 instead of 30 and 40).
+	 */
+	sysctl_sched_util_busy_hyst_enable_cpus = 0xf0;
+	sysctl_sched_idle_enough = 40;
+	sysctl_sched_cluster_util_thres_pct = 50;
+	for (i = 0; i < MAX_CLUSTERS; i++) {
+		sysctl_sched_idle_enough_clust[i] = 40;
+		sysctl_sched_cluster_util_thres_pct_clust[i] = 50;
+	}
+
+	/*
 	 * Smart freq: keep short bursts and light load off the top OPPs,
 	 * which cost the most voltage for the least work. Sustained load
 	 * near the cap, a launch or full throttle boost, many big tasks or
