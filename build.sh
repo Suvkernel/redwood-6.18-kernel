@@ -193,7 +193,28 @@ step_modules() {
 		log "build-$s.sh (logs in $WORK/vb)"
 		bash "$b/build-$s.sh"
 	done
+	build_walt
 	collect_modules
+}
+
+# WALT is built with CONFIG_SCHED_WALT=m for its own module only. The kernel
+# and the other modules keep it off, so ufs-qcom, qcom_lpm and minidump do
+# not depend on it and the Image is the same either way.
+build_walt() {
+	local o=$WORK/out-walt src=$WORK/vb/walt sym=$OUT/Module.symvers
+	log "sched-walt.ko (log: $LOGS/walt.log)"
+	mkdir -p "$o"
+	cp "$OUT/.config" "$o/.config"
+	"$KERNEL/scripts/config" --file "$o/.config" -m SCHED_WALT
+	ln -sfn "$OUT/vmlinux" "$o/vmlinux"
+	(OUT=$o; kmake olddefconfig && kmake -j"$JOBS" modules_prepare) > "$LOGS/walt.log" 2>&1 ||
+		die "preparing the WALT build failed, see $LOGS/walt.log"
+	rm -rf "$src"
+	mkdir -p "$src"
+	cp "$KERNEL"/kernel/sched/walt/* "$src/"
+	sed -i 's|^ccflags-y += -I$(src)$|ccflags-y += -I$(src) -I$(srctree)|' "$src/Makefile"
+	(OUT=$o; kmake -j"$JOBS" M="$src" KBUILD_EXTRA_SYMBOLS="$sym" modules) \
+		>> "$LOGS/walt.log" 2>&1 || die "sched-walt.ko failed to build, see $LOGS/walt.log"
 }
 
 collect_modules() {
