@@ -81,6 +81,15 @@ static void walt_config_redwood(void)
 	 * threshold 50 instead of 30 and 40).
 	 */
 	sysctl_sched_util_busy_hyst_enable_cpus = 0xf0;
+
+	/*
+	 * Keep the prime core for work the gold cores can't take: count its
+	 * energy 30% higher at every load, and leave tasks under 50 (of 1024)
+	 * out of the colocated top-app group.
+	 */
+	sysctl_em_inflate_pct = 130;
+	sysctl_em_inflate_thres = 0;
+	sysctl_sched_min_task_util_for_colocation = 50;
 	sysctl_sched_idle_enough = 40;
 	sysctl_sched_cluster_util_thres_pct = 50;
 	for (i = 0; i < MAX_CLUSTERS; i++) {
