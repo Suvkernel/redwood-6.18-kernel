@@ -1212,7 +1212,7 @@ static void binder_set_priority_hook(void *data,
 		return;
 
 	get_entry_instr(BINDER_SET_PRIORITY_HOOK);
-	if (bndrtrans && bndrtrans->need_reply && current_wts->boost == TASK_BOOST_STRICT_MAX) {
+	if (bndrtrans && !bndrtrans->is_async && current_wts->boost == TASK_BOOST_STRICT_MAX) {
 		bndrtrans->android_vendor_data1  = wts->boost;
 		wts->boost = TASK_BOOST_STRICT_MAX;
 	}
@@ -1241,10 +1241,11 @@ out:
 	update_instruction_data(BINDER_RESTORE_PRIORITY_HOOK);
 }
 
+/* 6.18 passes only the transaction; the replying thread is current */
 static void binder_restore_priority_hook(void *data,
-				struct binder_transaction *bndrtrans, struct task_struct *task)
+				struct binder_transaction *bndrtrans)
 {
-	struct walt_task_struct *wts = (struct walt_task_struct *)android_task_vendor_data(task);
+	struct walt_task_struct *wts = (struct walt_task_struct *)android_task_vendor_data(current);
 
 	if (unlikely(walt_disabled))
 		return;
@@ -1480,7 +1481,7 @@ void walt_cfs_tick(struct rq *rq)
 	 * see if we can run any other task including MVP tasks.
 	 */
 	if (((skip_mvp != wrq->skip_mvp) ||
-		(wrq->mvp_tasks.next != &wts->mvp_list)) && rq->cfs.h_nr_running > 1)
+		(wrq->mvp_tasks.next != &wts->mvp_list)) && rq->cfs.h_nr_runnable > 1)
 		resched_curr(rq);
 }
 
@@ -1560,7 +1561,6 @@ preempt:
 		for (; se; se = NULL)
 #endif
 
-extern void set_next_entity(struct cfs_rq *cfs_rq, struct sched_entity *se);
 static void walt_cfs_replace_next_task_fair(void *unused, struct rq *rq, struct task_struct **p,
 					    struct task_struct *prev)
 {
