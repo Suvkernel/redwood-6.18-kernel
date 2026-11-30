@@ -65,6 +65,16 @@ static void walt_config_redwood(void)
 	 */
 
 	/*
+	 * 8 ms windows (2 ticks at HZ 250), one frame at 120 Hz. Requested the
+	 * way the sched_ravg_window_nr_ticks sysctl does, so it takes effect at
+	 * the first window rollover.
+	 */
+	if (HZ == 250) {
+		sysctl_sched_ravg_window_nr_ticks = 2;
+		sched_window_nr_ticks_change();
+	}
+
+	/*
 	 * Smart freq: keep short bursts and light load off the top OPPs,
 	 * which cost the most voltage for the least work. Sustained load
 	 * near the cap, a launch or full throttle boost, many big tasks or
