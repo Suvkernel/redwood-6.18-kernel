@@ -45,7 +45,7 @@ static DEFINE_MUTEX(watchdog_mutex);
 #define NUM_SAMPLE_PERIODS	5
 
 unsigned long __read_mostly watchdog_enabled;
-int __read_mostly watchdog_user_enabled = 1;
+int __read_mostly watchdog_user_enabled = 0;
 static int __read_mostly watchdog_hardlockup_user_enabled = WATCHDOG_HARDLOCKUP_DEFAULT;
 static int __read_mostly watchdog_softlockup_user_enabled = 1;
 int __read_mostly watchdog_thresh = 30;
