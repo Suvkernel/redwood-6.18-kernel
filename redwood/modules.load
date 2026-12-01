@@ -139,7 +139,6 @@ altmode-glink.ko
 boot_stats.ko
 cdsprm.ko
 charger-ulog-glink.ko
-cpucp_log.ko
 dcc_v2.ko
 eud.ko
 glink_probe.ko
@@ -153,8 +152,6 @@ qcom_pd_mapper.ko
 qcom_pdr_msg.ko
 pdr_interface.ko
 pmic-glink-debug.ko
-qcom_logbuf_boot_log.ko
-qcom_logbuf_vendor_hooks.ko
 qcom_ramdump.ko
 qcom_stats.ko
 qcom_va_minidump.ko
