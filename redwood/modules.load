@@ -21,7 +21,6 @@ qnoc-qos.ko
 arm_smmu.ko
 iommu-logger.ko
 msm_dma_iommu_mapping.ko
-qcom_iommu_debug.ko
 qcom_iommu_util.ko
 qcom-pdc.ko
 msm_qmp.ko
@@ -76,11 +75,9 @@ qrtr.ko
 zram.ko
 rdbg.ko
 camcc-sc7280.ko
-debugcc-sc7280.ko
 gpucc-sc7280.ko
 videocc-sc7280.ko
 qcom-cpufreq-hw.ko
-qcom-cpufreq-hw-debug.ko
 governor_gpubw_mon.ko
 governor_msm_adreno_tz.ko
 bam_dma.ko
@@ -91,9 +88,6 @@ si_core_module.ko
 aux-bridge.ko
 drm_display_helper.ko
 qti_amoled_ecm.ko
-stm_core.ko
-stm_ftrace.ko
-stm_p_ost.ko
 i2c-msm-geni.ko
 qcom-vadc-common.ko
 qti-glink-adc.ko
@@ -138,7 +132,6 @@ adsp_sleepmon.ko
 altmode-glink.ko
 boot_stats.ko
 cdsprm.ko
-charger-ulog-glink.ko
 dcc_v2.ko
 eud.ko
 glink_probe.ko
@@ -151,14 +144,12 @@ panel_event_notifier.ko
 qcom_pd_mapper.ko
 qcom_pdr_msg.ko
 pdr_interface.ko
-pmic-glink-debug.ko
 qcom_ramdump.ko
 qcom_stats.ko
 qcom_va_minidump.ko
 qfprom-sys.ko
 qmi_helpers.ko
 qsee_ipc_irq_bridge.ko
-qti_battery_debug.ko
 qti_pmic_glink.ko
 smp2p.ko
 smp2p_sleepstate.ko
@@ -168,7 +159,6 @@ wcd_usbss_i2c.ko
 fsa4480_i2c.ko
 rq_stats.ko
 spi-msm-geni.ko
-spmi-pmic-arb-debug.ko
 bcl_pmic5.ko
 bcl_soc.ko
 cpu_hotplug.ko

@@ -21,7 +21,6 @@ camera.ko
 cap1296.ko
 cdsprm.ko
 cfg80211.ko
-charger-ulog-glink.ko
 clk-dummy.ko
 clk-qcom.ko
 clk-rpmh.ko
@@ -40,7 +39,6 @@ dcvs_fp.ko
 ddr_cdev.ko
 debug-regulator.ko
 debug_symbol.ko
-debugcc-sc7280.ko
 deferred-free-helper.ko
 dispcc-sc7280.ko
 drm_display_helper.ko
@@ -131,7 +129,6 @@ pinctrl_lpi_dlkm.ko
 pinctrl_wcd_dlkm.ko
 platform_dlkm.ko
 pm8941-pwrkey.ko
-pmic-glink-debug.ko
 pmic-pon-log.ko
 policy_engine.ko
 proxy-consumer.ko
@@ -142,7 +139,6 @@ q6_pdr_dlkm.ko
 qce50_dlkm.ko
 qcedev-mod_dlkm.ko
 qcom-amoled-regulator.ko
-qcom-cpufreq-hw-debug.ko
 qcom-cpufreq-hw.ko
 qcom-dcvs.ko
 qcom-dload-mode.ko
@@ -172,7 +168,6 @@ qcom_glink_smem.ko
 qcom_glink_spss.ko
 qcom_hwspinlock.ko
 qcom_ice.ko
-qcom_iommu_debug.ko
 qcom_iommu_util.ko
 qcom_ipc_logging.ko
 qcom_llcc_pmu.ko
@@ -207,7 +202,6 @@ qti-fixed-regulator.ko
 qti-glink-adc.ko
 qti-regmap-debugfs.ko
 qti_amoled_ecm.ko
-qti_battery_debug.ko
 qti_cpufreq_cdev.ko
 qti_devfreq_cdev.ko
 qti_pmic_glink.ko
@@ -245,12 +239,8 @@ snd-soc-aw88395-lib.ko
 snd_event_dlkm.ko
 socinfo.ko
 spi-msm-geni.ko
-spmi-pmic-arb-debug.ko
 spmi-pmic-arb.ko
 sps_drv.ko
-stm_core.ko
-stm_ftrace.ko
-stm_p_ost.ko
 stub-regulator.ko
 stub_dlkm.ko
 subsys_compat.ko
