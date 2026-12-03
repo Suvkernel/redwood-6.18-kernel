@@ -2134,7 +2134,9 @@ unlock_out_init:
 		scmi_dev = get_qcom_scmi_device();
 		if (IS_ERR(scmi_dev)) {
 			cpucp_ret = PTR_ERR(scmi_dev);
-			dev_err(dev, "get_qcom_scmi_device ret: %d\n", cpucp_ret);
+			/* redwood's CPUCP has no vendor protocol: HLOS samples */
+			dev_info(dev, "No CPUCP memlat offload (%d), sampling in HLOS\n",
+				 cpucp_ret);
 		} else {
 			cpucp_ret = cpucp_memlat_init(scmi_dev);
 			if (cpucp_ret < 0)
