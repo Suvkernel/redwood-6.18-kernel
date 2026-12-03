@@ -5,6 +5,9 @@
 #include <linux/debugfs.h>
 #include <linux/interconnect.h>
 #include <linux/platform_device.h>
+#include <linux/slab.h>
+#include <linux/string.h>
+#include <linux/uaccess.h>
 
 #include "internal.h"
 
@@ -56,9 +59,8 @@ static int icc_get_set(void *data, u64 val)
 
 	mutex_lock(&debugfs_lock);
 
-	rcu_read_lock();
-	src = rcu_dereference(src_node);
-	dst = rcu_dereference(dst_node);
+	src = src_node;
+	dst = dst_node;
 
 	/*
 	 * If we've already looked up a path, then use the existing one instead
@@ -66,14 +68,11 @@ static int icc_get_set(void *data, u64 val)
 	 * votes when "get" is written to multiple times for multiple paths.
 	 */
 	cur_path = get_path(src, dst);
-	if (cur_path) {
-		rcu_read_unlock();
+	if (cur_path)
 		goto out;
-	}
 
-	src = kstrdup(src, GFP_ATOMIC);
-	dst = kstrdup(dst, GFP_ATOMIC);
-	rcu_read_unlock();
+	src = kstrdup(src, GFP_KERNEL);
+	dst = kstrdup(dst, GFP_KERNEL);
 
 	if (!src || !dst) {
 		ret = -ENOMEM;
@@ -136,6 +135,60 @@ out:
 
 DEFINE_DEBUGFS_ATTRIBUTE(icc_commit_fops, NULL, icc_commit_set, "%llu\n");
 
+/*
+ * debugfs_create_str() is read-only since 6.18.66, so the node names get
+ * their own file operations. Both sides hold debugfs_lock, which icc_get_set()
+ * also takes, so a name is never freed while it is being used.
+ */
+static ssize_t icc_node_read(struct file *file, char __user *buf, size_t count,
+			     loff_t *ppos)
+{
+	char **node = file->private_data;
+	char *copy;
+	ssize_t ret;
+
+	mutex_lock(&debugfs_lock);
+	copy = kasprintf(GFP_KERNEL, "%s\n", *node);
+	mutex_unlock(&debugfs_lock);
+	if (!copy)
+		return -ENOMEM;
+
+	ret = simple_read_from_buffer(buf, count, ppos, copy, strlen(copy));
+	kfree(copy);
+	return ret;
+}
+
+static ssize_t icc_node_write(struct file *file, const char __user *buf,
+			      size_t count, loff_t *ppos)
+{
+	char **node = file->private_data;
+	char *new, *old;
+
+	if (*ppos || count > PAGE_SIZE)
+		return -EINVAL;
+
+	new = memdup_user_nul(buf, count);
+	if (IS_ERR(new))
+		return PTR_ERR(new);
+	new[strcspn(new, "\n")] = '\0';
+
+	mutex_lock(&debugfs_lock);
+	old = *node;
+	*node = new;
+	mutex_unlock(&debugfs_lock);
+	kfree(old);
+
+	return count;
+}
+
+static const struct file_operations icc_node_fops = {
+	.owner = THIS_MODULE,
+	.open = simple_open,
+	.read = icc_node_read,
+	.write = icc_node_write,
+	.llseek = default_llseek,
+};
+
 int icc_debugfs_client_init(struct dentry *icc_dir)
 {
 	struct dentry *client_dir;
@@ -160,8 +213,8 @@ int icc_debugfs_client_init(struct dentry *icc_dir)
 
 	client_dir = debugfs_create_dir("test_client", icc_dir);
 
-	debugfs_create_str("src_node", 0600, client_dir, &src_node);
-	debugfs_create_str("dst_node", 0600, client_dir, &dst_node);
+	debugfs_create_file("src_node", 0600, client_dir, &src_node, &icc_node_fops);
+	debugfs_create_file("dst_node", 0600, client_dir, &dst_node, &icc_node_fops);
 	debugfs_create_file("get", 0200, client_dir, NULL, &icc_get_fops);
 	debugfs_create_u32("avg_bw", 0600, client_dir, &avg_bw);
 	debugfs_create_u32("peak_bw", 0600, client_dir, &peak_bw);
