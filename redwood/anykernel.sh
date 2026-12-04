@@ -1,10 +1,10 @@
 ### AnyKernel3 Ramdisk Mod Script
-## Suvkernel @KVER@ for redwood, for ROMs already on the 6.18 kernel
-## build.sh fills in @KREL@, @KVER@ and @DATE@
+## Suvkernel @SUVVER@ (@KVER@) for redwood, for ROMs already on the 6.18 kernel
+## build.sh fills in @SUVVER@, @BUILD@, @KREL@, @KVER@ and @DATE@
 
 ### AnyKernel setup
 properties() { '
-kernel.string=@KREL@ for redwood (6.18 ROMs) @DATE@
+kernel.string=Suvkernel @SUVVER@ (@KREL@ #@BUILD@) for redwood (6.18 ROMs) @DATE@
 do.devicecheck=1
 do.modules=0
 do.systemless=0
@@ -26,7 +26,7 @@ NO_BLOCK_DISPLAY=1;
 
 REL=@KREL@;
 
-ui_print " " "@KREL@ for redwood (@DATE@)" " ";
+ui_print " " "Suvkernel @SUVVER@ (@KREL@, build #@BUILD@)" "for redwood, @DATE@" " ";
 ui_print "- Reading the current boot image";
 dump_boot;
 

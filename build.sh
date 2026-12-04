@@ -276,11 +276,12 @@ step_zip() {
 	[ -f "$DIST/modules/modules.load" ] || die "no modules in $DIST/modules, run: ./build.sh modules"
 	[ -f "$DIST/dtbo.img" ] || die "no $DIST/dtbo.img, run: ./build.sh dtbo"
 	[ -f "$TC/AnyKernel3/.fetched-$AK3_SHA" ] || die "AnyKernel3 missing, run: ./build.sh tools"
-	local krel kver date z=$WORK/zip zipfile
+	local krel kver suvver date z=$WORK/zip zipfile
 	krel=$(kmake -s kernelrelease)
 	kver=$(kmake -s kernelversion)
 	date=$(date +%Y%m%d-%H%M%S)
-	zipfile=$DIST/Suvkernel-$kver-redwood-$date.zip
+	suvver=$(cat "$KERNEL/redwood/VERSION")
+	zipfile=$DIST/Suvkernel-$suvver-$kver-redwood-b$BUILD_NUMBER-$date.zip
 	log "Packing $zipfile"
 	cp "$OUT/arch/arm64/boot/Image" "$DIST/Image"
 	rm -rf "$z"
@@ -289,6 +290,7 @@ step_zip() {
 		--exclude=anykernel.sh --exclude=modules --exclude=patch --exclude=ramdisk \
 		"$TC/AnyKernel3/" "$z/"
 	sed -e "s/@KREL@/$krel/g" -e "s/@KVER@/$kver/g" -e "s/@DATE@/$date/g" \
+		-e "s/@SUVVER@/$suvver/g" -e "s/@BUILD@/$BUILD_NUMBER/g" \
 		"$KERNEL/redwood/anykernel.sh" > "$z/anykernel.sh"
 	cp "$DIST/Image" "$DIST/dtbo.img" "$z/"
 	cp -r "$DIST/modules" "$z/modules618"
