@@ -79,6 +79,17 @@ void blk_apply_bdi_limits(struct backing_dev_info *bdi,
 	if (!io_opt && (lim->features & BLK_FEAT_ROTATIONAL))
 		io_opt = (u64)lim->max_sectors << SECTOR_SHIFT;
 
+	/*
+	 * redwood: the UFS device reports a 512 KiB optimal transfer size, so
+	 * every partition and dm device read ahead 1 MiB, and each limits
+	 * update put that back over the 128 KiB that post_boot sets. Under
+	 * memory pressure the large read-ahead evicted the working set and the
+	 * phone read back over 1 GB a minute. Leave flash storage at the
+	 * default read-ahead; sysfs can still raise it.
+	 */
+	if (!(lim->features & BLK_FEAT_ROTATIONAL))
+		io_opt = 0;
+
 	bdi->ra_pages = max3(bdi->ra_pages,
 				io_opt * 2 >> PAGE_SHIFT,
 				VM_READAHEAD_PAGES);
