@@ -251,8 +251,38 @@ collect_modules() {
 	done
 	: > "$DIST/modules/modules.blocklist"
 	: > "$DIST/modules/modules.options"
+	collect_hyperos "$stage" "$krel"
 	rm -rf "$stage"
 	echo "$n modules in $DIST/modules"
+}
+
+# The modules only the HyperOS userspace uses go to $DIST/hyperos, apart from
+# the shipped set: they are never in modules/modules.load, so AOSP ROMs get
+# exactly the same modules as before. Their modules.dep covers both sets, for
+# a HyperOS ramdisk that loads both (see redwood/anykernel.sh).
+collect_hyperos() {
+	local stage=$1 krel=$2 list=$KERNEL/redwood/hyperos.load f p
+	local -A ko=()
+	while IFS= read -r p; do ko[${p##*/}]=$p; done < <(find "$WORK/vb/rw/hyperos" -name '*.ko')
+	rm -rf "$DIST/hyperos"
+	mkdir -p "$DIST/hyperos"
+	while IFS= read -r f; do
+		[ -n "${ko[$f]:-}" ] || die "$f was not built, see $WORK/vb/rw/hyperos.log"
+		llvm-strip --strip-debug -o "$DIST/hyperos/$f" "${ko[$f]}"
+		cp "$DIST/hyperos/$f" "$stage/lib/modules/$krel/"
+	done < "$list"
+	cp "$list" "$DIST/hyperos/modules.load"
+	local depmod
+	depmod=$(command -v depmod || echo /sbin/depmod)
+	"$depmod" -e -F "$OUT/System.map" -b "$stage" "$krel" 2> "$LOGS/depmod-hyperos.log" || true
+	if grep -q 'unknown symbol' "$LOGS/depmod-hyperos.log"; then
+		cat "$LOGS/depmod-hyperos.log" >&2
+		die "HyperOS modules with unresolved symbols, see above"
+	fi
+	for f in modules.dep modules.alias modules.softdep; do
+		cp "$stage/lib/modules/$krel/$f" "$DIST/hyperos/"
+	done
+	echo "$(wc -l < "$list") HyperOS modules in $DIST/hyperos"
 }
 
 step_dtbo() {
@@ -274,6 +304,7 @@ step_dtbo() {
 step_zip() {
 	need_kernel
 	[ -f "$DIST/modules/modules.load" ] || die "no modules in $DIST/modules, run: ./build.sh modules"
+	[ -f "$DIST/hyperos/modules.load" ] || die "no modules in $DIST/hyperos, run: ./build.sh modules"
 	[ -f "$DIST/dtbo.img" ] || die "no $DIST/dtbo.img, run: ./build.sh dtbo"
 	[ -f "$TC/AnyKernel3/.fetched-$AK3_SHA" ] || die "AnyKernel3 missing, run: ./build.sh tools"
 	local krel kver suvver date z=$WORK/zip zipfile
@@ -294,6 +325,7 @@ step_zip() {
 		"$KERNEL/redwood/anykernel.sh" > "$z/anykernel.sh"
 	cp "$DIST/Image" "$DIST/dtbo.img" "$z/"
 	cp -r "$DIST/modules" "$z/modules618"
+	cp -r "$DIST/hyperos" "$z/modules618-hyperos"
 	rm -f "$zipfile"
 	(cd "$z" && zip -qr9 "$zipfile" .)
 	rm -rf "$z"
