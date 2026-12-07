@@ -588,6 +588,15 @@ static void __init psci_init_system_suspend(void)
 	if (!IS_ENABLED(CONFIG_SUSPEND))
 		return;
 
+	/*
+	 * redwood: PSCI SYSTEM_SUSPEND ("deep") never reaches AOSS sleep, CX
+	 * collapse or DDR self-refresh here, s2idle does. Leave it out so a ROM
+	 * whose scripts pick deep (5.4-era post_boot and perf rc files) still
+	 * suspends with s2idle.
+	 */
+	if (of_machine_is_compatible("qcom,yupik"))
+		return;
+
 	ret = psci_features(PSCI_FN_NATIVE(1_0, SYSTEM_SUSPEND));
 
 	if (ret != PSCI_RET_NOT_SUPPORTED)
