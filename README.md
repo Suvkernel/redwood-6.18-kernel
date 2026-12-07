@@ -19,9 +19,9 @@ platform from the 6.12 CLO kernel onto Android Common Kernel 6.18.
 | Repository | Contents |
 |---|---|
 | **redwood-6.18-kernel** (this one) | The kernel |
-| [redwood-6.18-modules](https://github.com/suvojeet-sengupta/redwood-6.18-modules) | Vendor and out-of-tree modules: display, GPU, audio, camera, video, Wi-Fi, data, securemsm, redwood drivers, and their build scripts |
-| [redwood-6.18-devicetrees](https://github.com/suvojeet-sengupta/redwood-6.18-devicetrees) | The SoC and redwood devicetrees (dtb and dtbo), and the porting status |
-| [device_xiaomi_redwood-kernel-6.18](https://github.com/suvojeet-sengupta/device_xiaomi_redwood-kernel-6.18) | Ready-made Image, modules, dtb and dtbo for ROM builds |
+| [redwood-6.18-modules](https://github.com/Suvkernel/redwood-6.18-modules) | Vendor and out-of-tree modules: display, GPU, audio, camera, video, Wi-Fi, data, securemsm, redwood drivers, and their build scripts |
+| [redwood-6.18-devicetrees](https://github.com/Suvkernel/redwood-6.18-devicetrees) | The SoC and redwood devicetrees (dtb and dtbo), and the porting status |
+| [device_xiaomi_redwood-kernel-6.18](https://github.com/Suvkernel/device_xiaomi_redwood-kernel-6.18) | Ready-made Image, modules, dtb and dtbo for ROM builds |
 | [device_xiaomi_redwood](https://github.com/suvojeet-sengupta/device_xiaomi_redwood/tree/seventeen) | Android device tree, PixelOS 17 (`seventeen`) |
 | [device_xiaomi_redwood_clo](https://github.com/suvojeet-sengupta/device_xiaomi_redwood_clo/tree/6.18) | Android device tree, AOSPA (`6.18`) |
 | [vendor_xiaomi_redwood_pixelos](https://github.com/suvojeet-sengupta/vendor_xiaomi_redwood_pixelos/tree/seventeen) | Vendor blobs for the PixelOS tree |
@@ -68,7 +68,7 @@ One script builds the kernel, all 311 modules, `dtbo.img` and a flashable
 zip on any x86_64 Linux machine. It downloads its own pinned toolchain.
 
 ```sh
-git clone --depth=1 https://github.com/suvojeet-sengupta/redwood-6.18-kernel
+git clone --depth=1 https://github.com/Suvkernel/redwood-6.18-kernel
 cd redwood-6.18-kernel
 ./build.sh
 ```
@@ -78,7 +78,7 @@ covers the requirements, the single steps, the options and what to watch
 out for.
 
 To build a ROM, use the
-[prebuilt](https://github.com/suvojeet-sengupta/device_xiaomi_redwood-kernel-6.18)
+[prebuilt](https://github.com/Suvkernel/device_xiaomi_redwood-kernel-6.18)
 and nothing has to be compiled.
 
 ## Updating
@@ -94,7 +94,7 @@ modules won't boot.
 ## Status
 
 What works and what doesn't is tracked in
-[redwood-6.18-devicetrees](https://github.com/suvojeet-sengupta/redwood-6.18-devicetrees#status).
+[redwood-6.18-devicetrees](https://github.com/Suvkernel/redwood-6.18-devicetrees#status).
 In short:
 - Working: display, GPU, touch, audio and calls, camera, video, Wi-Fi, Bluetooth, mobile data on both SIMs, sensors, fingerprint, charging, deep sleep
 - Kept off: CoreSight, the Qualcomm watchdog and `tz_log`

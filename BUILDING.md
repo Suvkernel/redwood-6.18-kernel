@@ -5,9 +5,9 @@ machine, from a clean clone:
 
 - the kernel `Image` and the 238 in-tree modules,
 - the 73 vendor modules from
-  [redwood-6.18-modules](https://github.com/suvojeet-sengupta/redwood-6.18-modules),
+  [redwood-6.18-modules](https://github.com/Suvkernel/redwood-6.18-modules),
 - `dtbo.img` from
-  [redwood-6.18-devicetrees](https://github.com/suvojeet-sengupta/redwood-6.18-devicetrees),
+  [redwood-6.18-devicetrees](https://github.com/Suvkernel/redwood-6.18-devicetrees),
 - a flashable AnyKernel3 zip with all of the above.
 
 It downloads its own toolchain, pinned to the exact versions the published
@@ -40,7 +40,7 @@ few common build packages.
 ## Quick start
 
 ```sh
-git clone --depth=1 https://github.com/suvojeet-sengupta/redwood-6.18-kernel
+git clone --depth=1 https://github.com/Suvkernel/redwood-6.18-kernel
 cd redwood-6.18-kernel
 ./build.sh
 ```
@@ -144,7 +144,7 @@ Your own rustup or `~/.cargo` aren't touched: Rust lives in
 ## Flashing the zip
 
 The zip is for a ROM that already runs a 6.18 kernel (one built with the
-[prebuilt](https://github.com/suvojeet-sengupta/device_xiaomi_redwood-kernel-6.18)).
+[prebuilt](https://github.com/Suvkernel/device_xiaomi_redwood-kernel-6.18)).
 It refuses to install on a 5.4 or 6.12 ROM.
 
 1. Copy the zip to the phone.

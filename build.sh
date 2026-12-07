@@ -15,9 +15,9 @@ export JOBS=${JOBS:-$(nproc)}
 BUILD_NUMBER=${BUILD_NUMBER:-1}
 BUILD_USER=${BUILD_USER:-build-user}
 BUILD_HOST=${BUILD_HOST:-build-host}
-MODULES_REPO=${MODULES_REPO:-https://github.com/suvojeet-sengupta/redwood-6.18-modules}
+MODULES_REPO=${MODULES_REPO:-https://github.com/Suvkernel/redwood-6.18-modules}
 MODULES_REF=${MODULES_REF:-main}
-DT_REPO=${DT_REPO:-https://github.com/suvojeet-sengupta/redwood-6.18-devicetrees}
+DT_REPO=${DT_REPO:-https://github.com/Suvkernel/redwood-6.18-devicetrees}
 DT_REF=${DT_REF:-main}
 
 CLANG_VER=clang-r596125
