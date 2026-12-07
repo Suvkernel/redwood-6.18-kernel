@@ -38,10 +38,31 @@ fi;
 # and would append it again after the new kernel; the dtb is in vendor_boot.
 rm -f $SPLITIMG/kernel_dtb;
 
+# HyperOS needs mi_disp, millet, metis/migt and low_lat_mem on top. Only add
+# them when the ROM is HyperOS: its boot ramdisk already loads mi_disp, or its
+# system says so. AOSP ROMs get the same ramdisk as without them.
+HYPEROS=;
+for f in $RAMDISK/lib/modules/*/modules.load; do
+  grep -qx 'mi_disp.ko' "$f" 2>/dev/null && HYPEROS=1;
+done;
+for f in /system/build.prop /system_root/system/build.prop /system/system/build.prop /product/etc/build.prop /system_ext/etc/build.prop; do
+  grep -q '^ro.mi.os.version.name=' "$f" 2>/dev/null && HYPEROS=1;
+done;
+
 ui_print "- Installing $REL modules into the boot ramdisk";
 rm -rf $RAMDISK/lib/modules/$REL;
 mkdir -p $RAMDISK/lib/modules/$REL;
 cp -f $AKHOME/modules618/* $RAMDISK/lib/modules/$REL/;
+if [ "$HYPEROS" ]; then
+  ui_print "- HyperOS: adding its modules";
+  for m in $(cat $AKHOME/modules618-hyperos/modules.load); do
+    cp -f $AKHOME/modules618-hyperos/$m $RAMDISK/lib/modules/$REL/;
+    echo $m >> $RAMDISK/lib/modules/$REL/modules.load;
+  done;
+  for f in modules.dep modules.alias modules.softdep; do
+    cp -f $AKHOME/modules618-hyperos/$f $RAMDISK/lib/modules/$REL/;
+  done;
+fi;
 chmod 755 $RAMDISK/lib $RAMDISK/lib/modules $RAMDISK/lib/modules/$REL;
 chmod 644 $RAMDISK/lib/modules/$REL/*;
 
