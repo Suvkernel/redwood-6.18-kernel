@@ -259,7 +259,12 @@ static int deferred_devs_show(struct seq_file *s, void *data)
 DEFINE_SHOW_ATTRIBUTE(deferred_devs);
 
 #ifdef CONFIG_MODULES
-static int driver_deferred_probe_timeout = 10;
+/*
+ * redwood: first stage init loads close to 300 vendor modules and Wi-Fi,
+ * camera and audio come up later still, so give deferred probes 30 s rather
+ * than 10 before their missing suppliers are ignored.
+ */
+static int driver_deferred_probe_timeout = 30;
 #else
 static int driver_deferred_probe_timeout;
 #endif
