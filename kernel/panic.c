@@ -56,16 +56,23 @@ static unsigned int __read_mostly sysctl_oops_all_cpu_backtrace;
 int panic_on_oops = IS_ENABLED(CONFIG_PANIC_ON_OOPS);
 
 /*
- * redwood bring-up: with redwood.oops_continue on the command line an oops
- * only kills the task that hit it, whatever userspace writes to
- * kernel.panic_on_oops, so a logger can still save the whole report.
+ * redwood: an oops only kills the task that hit it, whatever userspace
+ * writes to kernel.panic_on_oops. Android's init.rc turns it on, and on
+ * redwood a panic is a hard reset that pstore doesn't survive, so the report
+ * would be lost and a ROM that doesn't turn it back off would reset at the
+ * boot logo on any oops. redwood.oops_continue=0 gives userspace control.
  */
-static bool oops_continue;
+static bool oops_continue = true;
 
 static int __init oops_continue_setup(char *s)
 {
-	oops_continue = true;
-	panic_on_oops = 0;
+	bool val = true;
+
+	if (*s == '=' && kstrtobool(s + 1, &val))
+		return 0;
+	oops_continue = val;
+	if (val)
+		panic_on_oops = 0;
 	return 1;
 }
 __setup("redwood.oops_continue", oops_continue_setup);
