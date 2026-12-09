@@ -613,6 +613,15 @@ struct battery_chg_dev {
 	unsigned long			usb_attach_jiffies[NUM_USB_PORTS];
 	unsigned long			usb_offline_hold_until[NUM_USB_PORTS];
 	struct delayed_work		usb_online_debounce_work;
+	/*
+	 * Charge limit done here when the firmware has no charge control:
+	 * at the end threshold the charge current (FCC) is set to 0, so the
+	 * charger keeps running the phone while the battery stays put.
+	 */
+	struct mutex			sw_chg_lock;
+	struct delayed_work		sw_chg_ctrl_work;
+	bool				sw_chg_paused;
+	u32				sw_chg_saved_fcc_ua;
 	/* To track the driver initialization status */
 	bool				initialized;
 	bool				notify_en;

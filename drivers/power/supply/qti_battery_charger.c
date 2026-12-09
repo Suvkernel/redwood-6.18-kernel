@@ -832,6 +832,8 @@ static void battery_chg_check_status_work(struct work_struct *work)
 	kernel_power_off();
 }
 
+static void sw_chg_ctrl_kick(struct battery_chg_dev *bcdev);
+
 static void handle_notification(struct battery_chg_dev *bcdev, void *data,
 				size_t len)
 {
@@ -859,11 +861,13 @@ static void handle_notification(struct battery_chg_dev *bcdev, void *data,
 		pst = &bcdev->psy_list[PSY_TYPE_BATTERY];
 		if (bcdev->shutdown_volt_mv > 0)
 			schedule_work(&bcdev->battery_check_work);
+		sw_chg_ctrl_kick(bcdev);
 		break;
 	case BC_USB_STATUS_GET(USB_1_PORT_ID):
 		bcdev->usb_active[USB_1_PORT_ID] = true;
 		pst = &bcdev->psy_list[PSY_TYPE_USB];
 		schedule_work(&bcdev->usb_type_work);
+		sw_chg_ctrl_kick(bcdev);
 		break;
 	case BC_USB_STATUS_GET(USB_2_PORT_ID):
 		if (bcdev->num_usb_ports < 2) {
@@ -1171,6 +1175,19 @@ int usb_psy_get_prop(struct power_supply *psy,
 		pst = &bcdev->psy_list[PSY_TYPE_USB];
 
 	pval->intval = -ENODATA;
+
+	/* Charger input power in uW, from VBUS voltage and input current */
+	if (prop == POWER_SUPPLY_PROP_POWER_NOW) {
+		rc = read_property_id(bcdev, pst, USB_VOLT_NOW);
+		if (!rc)
+			rc = read_property_id(bcdev, pst, USB_CURR_NOW);
+		if (rc < 0)
+			return rc;
+		pval->intval = div_s64((s64)(int)pst->prop[USB_VOLT_NOW] *
+				       (int)pst->prop[USB_CURR_NOW], 1000000);
+		return 0;
+	}
+
 	prop_id = get_property_id(pst, prop);
 	if (prop_id < 0)
 		return prop_id;
@@ -1234,6 +1251,7 @@ static enum power_supply_property usb_props[] = {
 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
 	POWER_SUPPLY_PROP_VOLTAGE_MAX,
 	POWER_SUPPLY_PROP_CURRENT_NOW,
+	POWER_SUPPLY_PROP_POWER_NOW,
 	POWER_SUPPLY_PROP_CURRENT_MAX,
 	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
 	POWER_SUPPLY_PROP_USB_TYPE,
@@ -1299,6 +1317,71 @@ static struct power_supply_desc usb_psy_desc[NUM_USB_PORTS] = {
 #define CHARGE_CTRL_END_THR_MIN		55
 #define CHARGE_CTRL_END_THR_MAX		100
 #define CHARGE_CTRL_DELTA_SOC		5
+/* Let a burst of battery and USB notifications settle before checking */
+#define SW_CHG_CTRL_DELAY_MS		1000
+/* FCC that makes the charger stop charging the battery */
+#define SW_CHG_PAUSE_FCC_UA		0
+
+static int battery_psy_set_fcc(struct battery_chg_dev *bcdev, int val);
+
+static void sw_chg_ctrl_kick(struct battery_chg_dev *bcdev)
+{
+	if (!bcdev->chg_ctrl_en)
+		mod_delayed_work(system_wq, &bcdev->sw_chg_ctrl_work,
+				 msecs_to_jiffies(SW_CHG_CTRL_DELAY_MS));
+}
+
+/* Start threshold in effect: the one set, else end minus the default delta */
+static u32 sw_chg_start_thr(struct battery_chg_dev *bcdev)
+{
+	u32 end = bcdev->chg_ctrl_end_thr;
+
+	if (bcdev->chg_ctrl_start_thr && bcdev->chg_ctrl_start_thr < end)
+		return bcdev->chg_ctrl_start_thr;
+	return end > CHARGE_CTRL_DELTA_SOC ? end - CHARGE_CTRL_DELTA_SOC : 0;
+}
+
+static void battery_chg_sw_chg_ctrl_work(struct work_struct *work)
+{
+	struct battery_chg_dev *bcdev = container_of(work,
+					struct battery_chg_dev,
+					sw_chg_ctrl_work.work);
+	struct psy_state *batt = &bcdev->psy_list[PSY_TYPE_BATTERY];
+	struct psy_state *usb = &bcdev->psy_list[PSY_TYPE_USB];
+	u32 end = bcdev->chg_ctrl_end_thr, soc;
+	bool online, limit_on;
+	int rc;
+
+	if (read_property_id(bcdev, batt, BATT_CAPACITY) < 0 ||
+	    read_property_id(bcdev, usb, USB_ONLINE) < 0)
+		return;
+	soc = DIV_ROUND_CLOSEST(batt->prop[BATT_CAPACITY], 100);
+	online = usb->prop[USB_ONLINE];
+	limit_on = end && end < CHARGE_CTRL_END_THR_MAX;
+
+	mutex_lock(&bcdev->sw_chg_lock);
+	if (!bcdev->sw_chg_paused && limit_on && online && soc >= end) {
+		/* Remember the FCC in use, to give it back when resuming */
+		if (read_property_id(bcdev, batt, BATT_CONSTANT_CURRENT) >= 0)
+			bcdev->sw_chg_saved_fcc_ua =
+				batt->prop[BATT_CONSTANT_CURRENT];
+		rc = battery_psy_set_fcc(bcdev, SW_CHG_PAUSE_FCC_UA);
+		if (!rc) {
+			bcdev->sw_chg_paused = true;
+			pr_info("charge limit: paused at %u%% (limit %u%%)\n",
+				soc, end);
+		}
+	} else if (bcdev->sw_chg_paused &&
+		   (!limit_on || !online || soc <= sw_chg_start_thr(bcdev))) {
+		rc = battery_psy_set_fcc(bcdev, bcdev->sw_chg_saved_fcc_ua ?
+					 bcdev->sw_chg_saved_fcc_ua : -1);
+		if (!rc) {
+			bcdev->sw_chg_paused = false;
+			pr_info("charge limit: resumed at %u%%\n", soc);
+		}
+	}
+	mutex_unlock(&bcdev->sw_chg_lock);
+}
 
 static int battery_psy_set_charge_threshold(struct battery_chg_dev *bcdev,
 					u32 target_soc, u32 delta_soc)
@@ -1351,6 +1434,7 @@ static int battery_psy_set_charge_end_threshold(struct battery_chg_dev *bcdev,
 	else
 		bcdev->chg_ctrl_end_thr = val;
 
+	sw_chg_ctrl_kick(bcdev);
 	return rc;
 }
 
@@ -1382,6 +1466,7 @@ static int battery_psy_set_charge_start_threshold(struct battery_chg_dev *bcdev,
 	else
 		bcdev->chg_ctrl_start_thr = val;
 
+	sw_chg_ctrl_kick(bcdev);
 	return rc;
 }
 
@@ -1486,6 +1571,34 @@ static int battery_psy_get_prop(struct power_supply *psy,
 	 */
 	if (prop == POWER_SUPPLY_PROP_TIME_TO_FULL_NOW)
 		prop = POWER_SUPPLY_PROP_TIME_TO_FULL_AVG;
+
+	/* Thresholds of the charge limit done in software (see above) */
+	if (!bcdev->chg_ctrl_en &&
+	    prop == POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD) {
+		pval->intval = bcdev->chg_ctrl_end_thr ? bcdev->chg_ctrl_end_thr :
+						CHARGE_CTRL_END_THR_MAX;
+		return 0;
+	}
+	if (!bcdev->chg_ctrl_en &&
+	    prop == POWER_SUPPLY_PROP_CHARGE_CONTROL_START_THRESHOLD) {
+		pval->intval = sw_chg_start_thr(bcdev);
+		return 0;
+	}
+
+	/*
+	 * Xiaomi's firmware reports a fixed POWER_NOW (10 W); work it out
+	 * from the voltage and current instead, in uW like they are in uV/uA.
+	 */
+	if (prop == POWER_SUPPLY_PROP_POWER_NOW) {
+		rc = read_property_id(bcdev, pst, BATT_VOLT_NOW);
+		if (!rc)
+			rc = read_property_id(bcdev, pst, BATT_CURR_NOW);
+		if (rc < 0)
+			return rc;
+		pval->intval = div_s64((s64)(int)pst->prop[BATT_VOLT_NOW] *
+				       (int)pst->prop[BATT_CURR_NOW], 1000000);
+		return 0;
+	}
 
 	prop_id = get_property_id(pst, prop);
 	if (prop_id < 0)
@@ -3096,6 +3209,9 @@ static int battery_chg_probe(struct platform_device *pdev)
 	INIT_WORK(&bcdev->usb_type_work, battery_chg_update_usb_type_work);
 	INIT_DELAYED_WORK(&bcdev->usb_online_debounce_work,
 			  battery_chg_usb_online_debounce_work);
+	mutex_init(&bcdev->sw_chg_lock);
+	INIT_DELAYED_WORK(&bcdev->sw_chg_ctrl_work,
+			  battery_chg_sw_chg_ctrl_work);
 	INIT_WORK(&bcdev->battery_check_work, battery_chg_check_status_work);
 	INIT_WORK(&bcdev->fb_notifier_work, battery_chg_fb_notifier_work);
 	INIT_DELAYED_WORK(&bcdev->xm_prop_change_work, generate_xm_charge_uvent);
@@ -3252,6 +3368,7 @@ error:
 	cancel_work_sync(&bcdev->usb_type_work);
 	cancel_work_sync(&bcdev->subsys_up_work);
 	cancel_delayed_work_sync(&bcdev->usb_online_debounce_work);
+	cancel_delayed_work_sync(&bcdev->sw_chg_ctrl_work);
 	cancel_work_sync(&bcdev->battery_check_work);
 	cancel_work_sync(&bcdev->fb_notifier_work);
 	cancel_delayed_work_sync(&bcdev->xm_prop_change_work);
@@ -3285,6 +3402,7 @@ static void battery_chg_remove(struct platform_device *pdev)
 	cancel_work_sync(&bcdev->subsys_up_work);
 	cancel_work_sync(&bcdev->usb_type_work);
 	cancel_delayed_work_sync(&bcdev->usb_online_debounce_work);
+	cancel_delayed_work_sync(&bcdev->sw_chg_ctrl_work);
 	cancel_work_sync(&bcdev->battery_check_work);
 	cancel_work_sync(&bcdev->fb_notifier_work);
 	cancel_delayed_work_sync(&bcdev->xm_prop_change_work);
