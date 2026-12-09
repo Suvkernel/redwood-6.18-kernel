@@ -1077,6 +1077,86 @@ static int usb_psy_set_icl(struct battery_chg_dev *bcdev,
 	return rc;
 }
 
+/*
+ * On redwood the charger firmware reports some chargers as attached, then
+ * detached 100-300 ms later, then attached again about a second after that,
+ * every time the plug goes in. Android plays the charging sound on each
+ * attach, so it plays twice. A detach this soon after an attach is held back
+ * for a short while: if the charger comes back in that time userspace never
+ * sees it go away, and if it does not, the detach is reported once the hold
+ * runs out.
+ */
+/* How long after an attach a detach counts as part of the plug-in bounce */
+#define USB_ATTACH_BOUNCE_WINDOW_MS	1000
+/* How long such a detach is held; the measured bounce lasts about 1.1 s */
+#define USB_DETACH_HOLD_MS		2000
+
+static int usb_psy_port(struct battery_chg_dev *bcdev, struct psy_state *pst)
+{
+	return pst == &bcdev->psy_list[PSY_TYPE_USB_2] ? USB_2_PORT_ID :
+							   USB_1_PORT_ID;
+}
+
+static int usb_psy_debounce_online(struct battery_chg_dev *bcdev,
+				   struct psy_state *pst, int online)
+{
+	int port = usb_psy_port(bcdev, pst);
+	unsigned long now = jiffies, flags;
+	bool hold_started = false;
+
+	spin_lock_irqsave(&bcdev->usb_online_lock, flags);
+	if (online) {
+		if (!bcdev->usb_online_reported[port])
+			bcdev->usb_attach_jiffies[port] = now;
+		bcdev->usb_online_reported[port] = true;
+		bcdev->usb_offline_hold_until[port] = 0;
+	} else if (bcdev->usb_online_reported[port]) {
+		if (!bcdev->usb_offline_hold_until[port] &&
+		    time_before(now, bcdev->usb_attach_jiffies[port] +
+				msecs_to_jiffies(USB_ATTACH_BOUNCE_WINDOW_MS))) {
+			/* 0 is never a valid hold_until, it means "no hold" */
+			bcdev->usb_offline_hold_until[port] =
+				(now + msecs_to_jiffies(USB_DETACH_HOLD_MS)) | 1;
+			hold_started = true;
+		}
+
+		if (bcdev->usb_offline_hold_until[port] &&
+		    time_before(now, bcdev->usb_offline_hold_until[port])) {
+			online = 1;
+		} else {
+			bcdev->usb_online_reported[port] = false;
+			bcdev->usb_offline_hold_until[port] = 0;
+		}
+	}
+	spin_unlock_irqrestore(&bcdev->usb_online_lock, flags);
+
+	if (hold_started) {
+		pr_debug("USB port %d: holding detach seen %u ms after attach\n",
+			 port, jiffies_to_msecs(now - bcdev->usb_attach_jiffies[port]));
+		/* Re-notify when the hold ends so a real unplug is reported */
+		mod_delayed_work(system_wq, &bcdev->usb_online_debounce_work,
+				 msecs_to_jiffies(USB_DETACH_HOLD_MS) + 1);
+	}
+
+	return online;
+}
+
+static void battery_chg_usb_online_debounce_work(struct work_struct *work)
+{
+	struct battery_chg_dev *bcdev = container_of(work,
+					struct battery_chg_dev,
+					usb_online_debounce_work.work);
+	static const int usb_psy_types[] = { PSY_TYPE_USB, PSY_TYPE_USB_2 };
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(usb_psy_types); i++) {
+		struct power_supply *psy = bcdev->psy_list[usb_psy_types[i]].psy;
+
+		if (psy)
+			power_supply_changed(psy);
+	}
+}
+
 int usb_psy_get_prop(struct power_supply *psy,
 		enum power_supply_property prop,
 		union power_supply_propval *pval)
@@ -1102,6 +1182,8 @@ int usb_psy_get_prop(struct power_supply *psy,
 	pval->intval = pst->prop[prop_id];
 	if (prop == POWER_SUPPLY_PROP_TEMP)
 		pval->intval = DIV_ROUND_CLOSEST((int)pval->intval, 10);
+	else if (prop == POWER_SUPPLY_PROP_ONLINE)
+		pval->intval = usb_psy_debounce_online(bcdev, pst, pval->intval);
 
 	return 0;
 }
@@ -3005,12 +3087,15 @@ static int battery_chg_probe(struct platform_device *pdev)
 	}
 
 	mutex_init(&bcdev->rw_lock);
+	spin_lock_init(&bcdev->usb_online_lock);
 	init_rwsem(&bcdev->state_sem);
 	init_completion(&bcdev->ack);
 	init_completion(&bcdev->fw_buf_ack);
 	init_completion(&bcdev->fw_update_ack);
 	INIT_WORK(&bcdev->subsys_up_work, battery_chg_subsys_up_work);
 	INIT_WORK(&bcdev->usb_type_work, battery_chg_update_usb_type_work);
+	INIT_DELAYED_WORK(&bcdev->usb_online_debounce_work,
+			  battery_chg_usb_online_debounce_work);
 	INIT_WORK(&bcdev->battery_check_work, battery_chg_check_status_work);
 	INIT_WORK(&bcdev->fb_notifier_work, battery_chg_fb_notifier_work);
 	INIT_DELAYED_WORK(&bcdev->xm_prop_change_work, generate_xm_charge_uvent);
@@ -3166,6 +3251,7 @@ error:
 
 	cancel_work_sync(&bcdev->usb_type_work);
 	cancel_work_sync(&bcdev->subsys_up_work);
+	cancel_delayed_work_sync(&bcdev->usb_online_debounce_work);
 	cancel_work_sync(&bcdev->battery_check_work);
 	cancel_work_sync(&bcdev->fb_notifier_work);
 	cancel_delayed_work_sync(&bcdev->xm_prop_change_work);
@@ -3198,6 +3284,7 @@ static void battery_chg_remove(struct platform_device *pdev)
 	class_unregister(&bcdev->battery_class);
 	cancel_work_sync(&bcdev->subsys_up_work);
 	cancel_work_sync(&bcdev->usb_type_work);
+	cancel_delayed_work_sync(&bcdev->usb_online_debounce_work);
 	cancel_work_sync(&bcdev->battery_check_work);
 	cancel_work_sync(&bcdev->fb_notifier_work);
 	cancel_delayed_work_sync(&bcdev->xm_prop_change_work);

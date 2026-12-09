@@ -607,6 +607,12 @@ struct battery_chg_dev {
 	u8				chg_ctrl_end_thr;
 	bool				chg_ctrl_en;
 	bool				usb_active[NUM_USB_PORTS];
+	/* USB ONLINE as last reported, to hide the plug-in bounce */
+	spinlock_t			usb_online_lock;
+	bool				usb_online_reported[NUM_USB_PORTS];
+	unsigned long			usb_attach_jiffies[NUM_USB_PORTS];
+	unsigned long			usb_offline_hold_until[NUM_USB_PORTS];
+	struct delayed_work		usb_online_debounce_work;
 	/* To track the driver initialization status */
 	bool				initialized;
 	bool				notify_en;
