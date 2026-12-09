@@ -6,13 +6,13 @@ platform from the 6.12 CLO kernel onto Android Common Kernel 6.18.
 
 | | |
 |---|---|
-| Version | Linux 6.18.66 (`6.18.66-Suvkernel`) |
+| Version | Suvkernel 4.5, Linux 6.18.67 (`6.18.67-Suvkernel`) |
 | Base | ACK `android17-6.18`, with `android17-6.18-lts` merged in |
 | Platform | Qualcomm common kernel delta and soc-repo drivers, carried over from 6.12 |
 | Layout | GKI: generic code built in, SoC and board drivers as modules |
 | Config | `gki_defconfig` + `vendor/redwood.config` |
 | Toolchain | Android Clang 22.0.2 (r596125), Rust 1.88.0, bindgen 0.72.1 |
-| Runs | PixelOS 17 and AOSPA, as a daily driver |
+| Runs | PixelOS 17 and AOSPA as a daily driver, and HyperOS 4 ports |
 
 ## Repositories
 
@@ -48,6 +48,8 @@ platform from the 6.12 CLO kernel onto Android Common Kernel 6.18.
 - `msm_performance` sets its frequency floors under EAS
 - The CPU cluster power domain syncs (`qcom,lpm-cluster-dev`), so the SoC reaches deep sleep
 - UCSI handles connector changes outside the RX worker, so USB doesn't drop on plug-in
+- The charger firmware reports a short disconnect right after the plug goes in. The
+  charger driver hides it, so the charging sound and animation play once, not twice
 
 **Audio, data and Android**
 - The `snd_pcm_check_no_buffer` vendor hook, dropped in 6.18, is back. Voice calls need it
@@ -56,6 +58,16 @@ platform from the 6.12 CLO kernel onto Android Common Kernel 6.18.
 - SELinux: optional fallback to the pre-xperm netlink check (`redwood.nlmsg_legacy`), for vendor policy that lacks the 6.18 `allowxperm` rules
 - Rust enabled for ashmem and the Rust Binder driver (`binder.impl=rust`)
 - BTF included
+
+**HyperOS 4**
+- HyperOS needs Xiaomi-only modules that AOSP doesn't use: `mi_disp` (display
+  features), `millet`, `metis` and `migt` (TurboSched) and `low_lat_mem`. They are
+  built from [redwood-6.18-modules](https://github.com/Suvkernel/redwood-6.18-modules)
+  and shipped apart from the regular modules
+- The flashable zip checks the ROM and adds them only on HyperOS. AOSP ROMs get the
+  same boot ramdisk as without them
+- The zip also removes the module folders older Suvkernel versions left in the boot
+  ramdisk, so upgrades don't fill the boot partition
 
 **Bring-up aids**
 - `redwood_splashcon`: an optional console on the boot splash (`redwood_splashcon.enable=1`)
