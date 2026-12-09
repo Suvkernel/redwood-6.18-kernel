@@ -49,6 +49,24 @@ for f in /system/build.prop /system_root/system/build.prop /system/system/build.
   grep -q '^ro.mi.os.version.name=' "$f" 2>/dev/null && HYPEROS=1;
 done;
 
+if [ "$HYPEROS" ]; then
+  ui_print "- ROM: HyperOS";
+else
+  ui_print "- ROM: AOSP";
+fi;
+
+# Every Suvkernel version used to leave its module folder behind, about 70 MB
+# each in the ramdisk, until the boot partition would run out of space. Only
+# the running kernel's folder is used, so drop the older Suvkernel ones. The
+# ROM's own folders are left alone. This runs after the HyperOS check, which
+# reads them.
+for d in $RAMDISK/lib/modules/*-Suvkernel; do
+  [ -d "$d" ] || continue;
+  [ "${d##*/}" = "$REL" ] && continue;
+  ui_print "- Removing old modules: ${d##*/}";
+  rm -rf "$d";
+done;
+
 ui_print "- Installing $REL modules into the boot ramdisk";
 rm -rf $RAMDISK/lib/modules/$REL;
 mkdir -p $RAMDISK/lib/modules/$REL;
