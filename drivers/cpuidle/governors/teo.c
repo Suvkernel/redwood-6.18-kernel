@@ -574,7 +574,13 @@ static int teo_enable_device(struct cpuidle_driver *drv,
 
 static struct cpuidle_governor teo_governor = {
 	.name =		"teo",
-	.rating =	19,
+	/*
+	 * Above menu (20), so teo is picked at boot. On redwood menu sent the
+	 * little cores into cpu-sleep-0-1 48,544 times in 3 minutes and every one
+	 * of them woke before its 4 ms target residency; teo cut that to 826.
+	 * qcom-lpm (50) still wins if it is ever built.
+	 */
+	.rating =	21,
 	.enable =	teo_enable_device,
 	.select =	teo_select,
 	.reflect =	teo_reflect,
