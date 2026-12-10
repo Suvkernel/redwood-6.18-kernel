@@ -104,6 +104,7 @@
 #include <linux/cpuidle.h>
 #include <linux/jiffies.h>
 #include <linux/kernel.h>
+#include <linux/moduleparam.h>
 #include <linux/sched/clock.h>
 #include <linux/tick.h>
 
@@ -121,6 +122,19 @@
  */
 #define PULSE		1024
 #define DECAY_SHIFT	3
+
+/*
+ * How strongly teo prefers the deeper candidate state, in percent. teo falls
+ * back to a shallower state when the early wakeups ("intercepts") seen for
+ * shallower states outweigh the hits for the candidate and deeper ones. At
+ * 100 that is the upstream rule; above 100 the intercepts must outweigh them
+ * by that much more before teo gives up on the deeper state, so it sleeps
+ * deeper more often. Writable at runtime for A/B tests:
+ * /sys/module/teo/parameters/deep_bias
+ */
+static unsigned int deep_bias = 100;
+module_param(deep_bias, uint, 0644);
+MODULE_PARM_DESC(deep_bias, "Percent bias towards the deeper idle state (100 = upstream)");
 
 /**
  * struct teo_bin - Metrics used by the TEO cpuidle governor.
@@ -406,7 +420,8 @@ static int teo_select(struct cpuidle_driver *drv, struct cpuidle_device *dev,
 	 * all of the deeper states, a shallower idle state is likely to be a
 	 * better choice.
 	 */
-	if (2 * idx_intercept_sum > cpu_data->total - idx_hit_sum) {
+	if (200ULL * idx_intercept_sum >
+	    (u64)(cpu_data->total - idx_hit_sum) * READ_ONCE(deep_bias)) {
 		/*
 		 * Look for the deepest enabled idle state, at most as deep as
 		 * the one with the maximum intercepts metric, whose target
