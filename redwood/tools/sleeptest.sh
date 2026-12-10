@@ -1,10 +1,11 @@
 #!/system/bin/sh
 # Suvkernel screen-off sleep test. Runs on the phone as root, needs no adb while it runs.
 #
-#   su -c "nohup sh /data/local/tmp/sleeptest.sh [seconds] [teo deep_bias ...] >/dev/null 2>&1 &"
+#   su -c "nohup sh /data/local/tmp/sleeptest.sh [seconds] [teo setting ...] >/dev/null 2>&1 &"
 #
-# With deep_bias values given, runs one measurement per value, back to back, each in its own
-# result file, so they can be compared in one screen-off session.
+# A teo setting is name=value for a file in /sys/module/teo/parameters (screen_off_tick=0), or
+# a bare number for deep_bias. With several given, runs one measurement per setting, back to
+# back, each in its own result file, so they can be compared in one screen-off session.
 #
 # Waits for the screen to go off, lets it settle, then measures for [seconds] (default 600):
 # suspend rounds and aborts, what woke the phone, how long the SoC really slept (CXSD/AOSD/DDR
@@ -12,13 +13,16 @@
 
 DUR=${1:-600}
 [ $# -gt 0 ] && shift
-BIAS=/sys/module/teo/parameters/deep_bias
+TEO=/sys/module/teo/parameters
 if [ $# -gt 1 ]; then
   # one run per value; the screen is already off after the first, so each run starts at once
   for b in "$@"; do sh "$0" "$DUR" "$b"; done
   exit 0
 fi
-[ -n "$1" ] && [ -w $BIAS ] && echo "$1" > $BIAS
+case "$1" in
+  *=*) [ -w "$TEO/${1%%=*}" ] && echo "${1#*=}" > "$TEO/${1%%=*}" ;;
+  ?*)  [ -w $TEO/deep_bias ] && echo "$1" > $TEO/deep_bias ;;
+esac
 SETTLE=60          # Doze needs a moment after screen-off before it settles
 WAIT_MAX=1800      # give up if the screen does not go off within 30 min
 TICKS_PER_S=19200000   # qcom_stats counts in 19.2 MHz ticks
@@ -46,7 +50,7 @@ log() { echo "$*" >> $OUT; }
 : > $OUT
 log "Suvkernel sleep test, started $(date '+%F %T')"
 log "kernel $(uname -r) $(uname -v | cut -d' ' -f1)"
-log "idle governor $(cat /sys/devices/system/cpu/cpuidle/current_governor) deep_bias $(cat $BIAS 2>/dev/null || echo n/a), schedstats $(cat /proc/sys/kernel/sched_schedstats), mobile_data_always_on $(settings get global mobile_data_always_on), quick tap $(settings get secure columbus_enabled)"
+log "idle governor $(cat /sys/devices/system/cpu/cpuidle/current_governor) ($(cd $TEO 2>/dev/null && grep . * | tr '\n' ' ')), schedstats $(cat /proc/sys/kernel/sched_schedstats), mobile_data_always_on $(settings get global mobile_data_always_on), quick tap $(settings get secure columbus_enabled)"
 log "battery $(cat /sys/class/power_supply/battery/status), usb online $(cat /sys/class/power_supply/usb/online)"
 
 # 1. Wait for screen off
