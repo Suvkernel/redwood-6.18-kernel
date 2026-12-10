@@ -193,13 +193,20 @@ config LZO_COMPRESS
 config LZO_DECOMPRESS
 	tristate
 
+config LZ4_CORE
+	tristate
+	help
+	  Upstream LZ4 (lib/lz4/upstream), which the kernel LZ4 calls use.
+
 config LZ4_COMPRESS
+	select LZ4_CORE
 	tristate
 
 config LZ4HC_COMPRESS
 	tristate
 
 config LZ4_DECOMPRESS
+	select LZ4_CORE
 	tristate
 
 config ZSTD_COMMON

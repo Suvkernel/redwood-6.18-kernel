@@ -1,0 +1,56 @@
+/* SPDX-License-Identifier: GPL-2.0 OR BSD-2-Clause */
+/*
+ * Renames every global symbol of the upstream LZ4 sources to lz4u_*, so
+ * they can sit beside the kernel API of the same names in <linux/lz4.h>,
+ * which lz4_compress.c, lz4hc_compress.c and lz4_decompress.c implement on
+ * top of them. Generated from the defined globals of upstream/lz4.c (v1.11.1); regenerate when updating upstream/.
+ */
+#ifndef __LZ4U_RENAME_H__
+#define __LZ4U_RENAME_H__
+
+#define LZ4_attach_dictionary lz4u_attach_dictionary
+#define LZ4_compress lz4u_compress
+#define LZ4_compressBound lz4u_compressBound
+#define LZ4_compress_continue lz4u_compress_continue
+#define LZ4_compress_default lz4u_compress_default
+#define LZ4_compress_destSize lz4u_compress_destSize
+#define LZ4_compress_destSize_extState lz4u_compress_destSize_extState
+#define LZ4_compress_fast lz4u_compress_fast
+#define LZ4_compress_fast_continue lz4u_compress_fast_continue
+#define LZ4_compress_fast_extState lz4u_compress_fast_extState
+#define LZ4_compress_fast_extState_fastReset lz4u_compress_fast_extState_fastReset
+#define LZ4_compress_forceExtDict lz4u_compress_forceExtDict
+#define LZ4_compress_limitedOutput lz4u_compress_limitedOutput
+#define LZ4_compress_limitedOutput_continue lz4u_compress_limitedOutput_continue
+#define LZ4_compress_limitedOutput_withState lz4u_compress_limitedOutput_withState
+#define LZ4_compress_withState lz4u_compress_withState
+#define LZ4_decoderRingBufferSize lz4u_decoderRingBufferSize
+#define LZ4_decompress_fast lz4u_decompress_fast
+#define LZ4_decompress_fast_continue lz4u_decompress_fast_continue
+#define LZ4_decompress_fast_usingDict lz4u_decompress_fast_usingDict
+#define LZ4_decompress_fast_withPrefix64k lz4u_decompress_fast_withPrefix64k
+#define LZ4_decompress_safe lz4u_decompress_safe
+#define LZ4_decompress_safe_continue lz4u_decompress_safe_continue
+#define LZ4_decompress_safe_forceExtDict lz4u_decompress_safe_forceExtDict
+#define LZ4_decompress_safe_partial lz4u_decompress_safe_partial
+#define LZ4_decompress_safe_partial_forceExtDict lz4u_decompress_safe_partial_forceExtDict
+#define LZ4_decompress_safe_partial_usingDict lz4u_decompress_safe_partial_usingDict
+#define LZ4_decompress_safe_usingDict lz4u_decompress_safe_usingDict
+#define LZ4_decompress_safe_withPrefix64k lz4u_decompress_safe_withPrefix64k
+#define LZ4_initStream lz4u_initStream
+#define LZ4_loadDict lz4u_loadDict
+#define LZ4_loadDictSlow lz4u_loadDictSlow
+#define LZ4_resetStream lz4u_resetStream
+#define LZ4_resetStreamState lz4u_resetStreamState
+#define LZ4_resetStream_fast lz4u_resetStream_fast
+#define LZ4_saveDict lz4u_saveDict
+#define LZ4_setStreamDecode lz4u_setStreamDecode
+#define LZ4_sizeofState lz4u_sizeofState
+#define LZ4_sizeofStreamState lz4u_sizeofStreamState
+#define LZ4_slideInputBuffer lz4u_slideInputBuffer
+#define LZ4_uncompress lz4u_uncompress
+#define LZ4_uncompress_unknownOutputSize lz4u_uncompress_unknownOutputSize
+#define LZ4_versionNumber lz4u_versionNumber
+#define LZ4_versionString lz4u_versionString
+
+#endif
