@@ -19,6 +19,11 @@ MODULES_REPO=${MODULES_REPO:-https://github.com/Suvkernel/redwood-6.18-modules}
 MODULES_REF=${MODULES_REF:-main}
 DT_REPO=${DT_REPO:-https://github.com/Suvkernel/redwood-6.18-devicetrees}
 DT_REF=${DT_REF:-main}
+# Key the zip is signed with (<name>.pk8 and <name>.x509.pem). Recovery
+# builds from the redwood device tree trust its certificate, so a signed zip
+# installs without the "Signature verification failed" prompt. Without the
+# key the zip is left unsigned.
+SIGN_KEY=${SIGN_KEY:-$HOME/.suvkernel-keys/suvkernel}
 
 CLANG_VER=clang-r596125
 CLANG_REPO=https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86
@@ -39,6 +44,8 @@ MODSRC=$WORK/redwood-6.18-modules
 DTSRC=$WORK/redwood-6.18-devicetrees
 CLANG_DIR=${CLANG_DIR:-$TC/clang/$CLANG_VER}
 PAHOLE=${PAHOLE:-$TC/pahole}
+# signapk.jar and libconscrypt_openjdk_jni.so, from AOSP prebuilts/sdk/tools
+SIGNAPK_DIR=${SIGNAPK_DIR:-$TC/signapk}
 export RUSTUP_HOME=$TC/rustup CARGO_HOME=$TC/cargo RUSTUP_TOOLCHAIN=$RUST_VER
 export PATH=$CLANG_DIR/bin:$CARGO_HOME/bin:$PATH
 export LIBCLANG_PATH=$CLANG_DIR/lib
@@ -329,7 +336,22 @@ step_zip() {
 	rm -f "$zipfile"
 	(cd "$z" && zip -qr9 "$zipfile" .)
 	rm -rf "$z"
+	sign_zip "$zipfile"
 	sha256sum "$zipfile"
+}
+
+# Whole-file signature (signapk -w), the kind recovery checks before installing
+sign_zip() {
+	local zipfile=$1
+	if [ ! -f "$SIGN_KEY.pk8" ] || [ ! -f "$SIGN_KEY.x509.pem" ]; then
+		echo "No signing key at $SIGN_KEY.{pk8,x509.pem}: leaving the zip unsigned"
+		return
+	fi
+	[ -f "$SIGNAPK_DIR/signapk.jar" ] || die "no $SIGNAPK_DIR/signapk.jar to sign the zip with"
+	log "Signing with $SIGN_KEY"
+	java -Djava.library.path="$SIGNAPK_DIR" -jar "$SIGNAPK_DIR/signapk.jar" -w \
+		"$SIGN_KEY.x509.pem" "$SIGN_KEY.pk8" "$zipfile" "$zipfile.signed"
+	mv "$zipfile.signed" "$zipfile"
 }
 
 step_clean() {
