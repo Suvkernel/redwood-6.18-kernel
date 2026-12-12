@@ -868,6 +868,8 @@ static void handle_notification(struct battery_chg_dev *bcdev, void *data,
 		pst = &bcdev->psy_list[PSY_TYPE_USB];
 		schedule_work(&bcdev->usb_type_work);
 		sw_chg_ctrl_kick(bcdev);
+		schedule_delayed_work(&bcdev->xm_prop_change_work,
+				      msecs_to_jiffies(200));
 		break;
 	case BC_USB_STATUS_GET(USB_2_PORT_ID):
 		if (bcdev->num_usb_ports < 2) {
@@ -1159,6 +1161,7 @@ static void battery_chg_usb_online_debounce_work(struct work_struct *work)
 		if (psy)
 			power_supply_changed(psy);
 	}
+	schedule_delayed_work(&bcdev->xm_prop_change_work, 0);
 }
 
 int usb_psy_get_prop(struct power_supply *psy,
