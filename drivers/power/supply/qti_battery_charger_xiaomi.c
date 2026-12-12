@@ -17,6 +17,25 @@ static const char *const xm_usb_type_text[] = {
 	"USB_HVDCP3", "USB_HVDCP3P5", "USB_FLOAT"
 };
 
+/* Indexes of xm_usb_type_text, as XM_PROP_REAL_TYPE reports them */
+enum xm_real_type {
+	XM_REAL_TYPE_PD = 6,
+	XM_REAL_TYPE_PD_DRP = 7,
+	XM_REAL_TYPE_PD_PPS = 8,
+	XM_REAL_TYPE_HVDCP = 10,
+	XM_REAL_TYPE_HVDCP3 = 11,
+	XM_REAL_TYPE_HVDCP3P5 = 12,
+};
+
+/* Values HyperOS expects in quick_charge_type */
+enum xm_quick_charge_type {
+	XM_QUICK_CHARGE_NORMAL = 0,
+	XM_QUICK_CHARGE_FAST = 1,
+	XM_QUICK_CHARGE_FLASH = 2,
+	XM_QUICK_CHARGE_TURBO = 3,
+	XM_QUICK_CHARGE_SUPER = 4,
+};
+
 static const char *const power_supply_usbc_text[] = {
 	"Nothing attached",
 	"Source attached (default current)",
@@ -1992,6 +2011,68 @@ static ssize_t power_max_show(const struct class *c, const struct class_attribut
 }
 static CLASS_ATTR_RO(power_max);
 
+static int xiaomi_get_quick_charge_type(struct battery_chg_dev *bcdev)
+{
+	struct psy_state *xm_pst = &bcdev->psy_list[PSY_TYPE_XM];
+	struct power_supply *usb_psy = bcdev->psy_list[PSY_TYPE_USB].psy;
+	union power_supply_propval val = { 0 };
+	u32 real_type = 0, apdo_max = 0, fastchg_mode = 0, pd_verified = 0;
+	int rc;
+
+	if (!usb_psy)
+		return XM_QUICK_CHARGE_NORMAL;
+
+	rc = usb_psy_get_prop(usb_psy, POWER_SUPPLY_PROP_ONLINE, &val);
+	if (rc < 0 || !val.intval)
+		return XM_QUICK_CHARGE_NORMAL;
+
+	rc = read_property_id(bcdev, xm_pst, XM_PROP_REAL_TYPE);
+	if (rc < 0)
+		return XM_QUICK_CHARGE_NORMAL;
+	real_type = xm_pst->prop[XM_PROP_REAL_TYPE];
+
+	if (real_type == XM_REAL_TYPE_PD || real_type == XM_REAL_TYPE_PD_DRP ||
+	    real_type == XM_REAL_TYPE_PD_PPS) {
+		if (read_property_id(bcdev, xm_pst, XM_PROP_PD_VERIFED) >= 0)
+			pd_verified = xm_pst->prop[XM_PROP_PD_VERIFED];
+		if (read_property_id(bcdev, xm_pst, XM_PROP_APDO_MAX) >= 0)
+			apdo_max = xm_pst->prop[XM_PROP_APDO_MAX];
+		if (read_property_id(bcdev, xm_pst, XM_PROP_FASTCHGMODE) >= 0)
+			fastchg_mode = xm_pst->prop[XM_PROP_FASTCHGMODE];
+
+		if (pd_verified) {
+			if (apdo_max >= 50)
+				return XM_QUICK_CHARGE_SUPER;
+			if (apdo_max >= 30)
+				return XM_QUICK_CHARGE_TURBO;
+			if (apdo_max >= 20)
+				return XM_QUICK_CHARGE_FLASH;
+			return XM_QUICK_CHARGE_FAST;
+		}
+		if (fastchg_mode && apdo_max >= 20)
+			return XM_QUICK_CHARGE_FLASH;
+		return XM_QUICK_CHARGE_FAST;
+	}
+
+	if (real_type == XM_REAL_TYPE_HVDCP3P5)
+		return XM_QUICK_CHARGE_FLASH;
+	if (real_type == XM_REAL_TYPE_HVDCP || real_type == XM_REAL_TYPE_HVDCP3)
+		return XM_QUICK_CHARGE_FAST;
+
+	return XM_QUICK_CHARGE_NORMAL;
+}
+
+static ssize_t quick_charge_type_show(const struct class *c,
+				      const struct class_attribute *attr,
+				      char *buf)
+{
+	struct battery_chg_dev *bcdev =
+		container_of(c, struct battery_chg_dev, battery_class);
+
+	return sysfs_emit(buf, "%d\n", xiaomi_get_quick_charge_type(bcdev));
+}
+static CLASS_ATTR_RO(quick_charge_type);
+
 static ssize_t input_suspend_store(const struct class *c,
 				   const struct class_attribute *attr,
 				   const char *buf, size_t count)
@@ -2384,6 +2465,9 @@ static ssize_t pd_verifed_store(const struct class *c, const struct class_attrib
 			       XM_PROP_PD_VERIFED, val);
 	if (rc < 0)
 		return rc;
+
+	schedule_delayed_work(&bcdev->xm_prop_change_work,
+			      msecs_to_jiffies(300));
 
 	return count;
 }
@@ -3470,6 +3554,7 @@ static struct attribute *xiaomi_battery_class_attrs[] = {
 #endif
 #endif
 	&class_attr_power_max.attr,
+	&class_attr_quick_charge_type.attr,
 	NULL,
 };
 
@@ -3498,27 +3583,18 @@ void generate_xm_charge_uvent(struct work_struct *work)
 		"POWER_SUPPLY_SHUTDOWN_DELAY=\n", //28+8
 		"POWER_SUPPLY_VBUS_DISABLE=\n", //length=26+1
 	};
-	static char *envp[] = {
-		uevent_string[0],
-		uevent_string[1],
-		uevent_string[2],
-		uevent_string[3],
-#if defined(CONFIG_MI_WIRELESS)
-		uevent_string[4],
-		uevent_string[5],
-		uevent_string[6],
-		uevent_string[7],
-		uevent_string[8],
-		uevent_string[9],
-#endif
-		NULL,
-
-	};
+	char qc_uevent[40];
+	char *envp[12];
 	char *prop_buf = NULL;
+	int qc_type, idx = 0;
 
 	prop_buf = (char *)get_zeroed_page(GFP_KERNEL);
 	if (!prop_buf)
 		return;
+
+	qc_type = xiaomi_get_quick_charge_type(bcdev);
+	scnprintf(qc_uevent, sizeof(qc_uevent),
+		  "POWER_SUPPLY_QUICK_CHARGE_TYPE=%d", qc_type);
 
 #if defined(CONFIG_MI_WIRELESS)
 	/*add our prop start*/
@@ -3574,6 +3650,16 @@ void generate_xm_charge_uvent(struct work_struct *work)
 #endif
 
 	/*add our prop end*/
+
+#if defined(CONFIG_MI_WIRELESS)
+	for (idx = 0; idx < 10; idx++)
+		envp[idx] = uevent_string[idx];
+#else
+	for (idx = 0; idx < 4; idx++)
+		envp[idx] = uevent_string[idx];
+#endif
+	envp[idx++] = qc_uevent;
+	envp[idx] = NULL;
 
 	kobject_uevent_env(&bcdev->dev->kobj, KOBJ_CHANGE, envp);
 
