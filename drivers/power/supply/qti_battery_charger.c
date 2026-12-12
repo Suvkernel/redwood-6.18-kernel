@@ -1822,9 +1822,37 @@ static void battery_chg_register_tzd(struct battery_chg_dev *bcdev)
 static void battery_chg_register_tzd(struct battery_chg_dev *bcdev) { }
 #endif
 
+/*
+ * Battery health in percent, as Android's health HAL looks for it: it reads
+ * state_of_health in the battery's power supply directory when the file is
+ * there. The charger firmware already reports it, for the class's soh file.
+ */
+static ssize_t state_of_health_show(struct device *dev,
+				    struct device_attribute *attr, char *buf)
+{
+	struct power_supply *psy = dev_get_drvdata(dev);
+	struct battery_chg_dev *bcdev = power_supply_get_drvdata(psy);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_BATTERY];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, BATT_SOH);
+	if (rc < 0)
+		return rc;
+
+	return sysfs_emit(buf, "%d\n", clamp_t(int, pst->prop[BATT_SOH], 0, 100));
+}
+static DEVICE_ATTR_RO(state_of_health);
+
+static struct attribute *battery_psy_attrs[] = {
+	&dev_attr_state_of_health.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(battery_psy);
+
 static int battery_chg_init_psy(struct battery_chg_dev *bcdev)
 {
 	struct power_supply_config psy_cfg = {};
+	struct power_supply_config batt_psy_cfg;
 	struct psy_state *pst;
 	int rc;
 
@@ -1885,9 +1913,11 @@ static int battery_chg_init_psy(struct battery_chg_dev *bcdev)
 		}
 	}
 
+	batt_psy_cfg = psy_cfg;
+	batt_psy_cfg.attr_grp = battery_psy_groups;
 	bcdev->psy_list[PSY_TYPE_BATTERY].psy =
 		devm_power_supply_register(bcdev->dev, bcdev->config->batt_psy_desc,
-						&psy_cfg);
+						&batt_psy_cfg);
 	if (IS_ERR(bcdev->psy_list[PSY_TYPE_BATTERY].psy)) {
 		rc = PTR_ERR(bcdev->psy_list[PSY_TYPE_BATTERY].psy);
 		bcdev->psy_list[PSY_TYPE_BATTERY].psy = NULL;
