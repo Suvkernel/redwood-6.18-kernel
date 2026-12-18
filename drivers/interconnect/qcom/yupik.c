@@ -819,11 +819,20 @@ static struct qcom_icc_qosbox qxm_mdp0_qos = {
 	},
 };
 
+/*
+ * The bootloader's cont-splash scanout votes MM1 through the APPS voter.
+ * MM1 is not keepalive and this node's vote would start at 0, so the MM1
+ * commit at QoS setup (or the camera's first vote) drops that vote and the
+ * MDP underflows until msm_drm votes: the boot logo blinks black. Hold MM1
+ * up until sync_state, as for qns_mem_noc_hf.
+ */
 static struct qcom_icc_node qxm_mdp0 = {
 	.name = "qxm_mdp0",
 	.id = MASTER_MDP0,
 	.channels = 1,
 	.buswidth = 32,
+	.init_peak = INT_MAX,
+	.init_avg  = INT_MAX,
 	.noc_ops = &qcom_qnoc4_ops,
 	.qosbox = &qxm_mdp0_qos,
 	.num_links = 1,
