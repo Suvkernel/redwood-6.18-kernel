@@ -1334,7 +1334,13 @@ static void disable_audio_stream(struct snd_usb_substream *subs)
 {
 	struct snd_usb_audio *chip = subs->stream->chip;
 
-	snd_usb_hw_free(subs);
+	/*
+	 * If userspace still has the PCM open, its endpoints are the ones set
+	 * up here: freeing them leaves a NULL data endpoint for its next
+	 * trigger. Its own hw_free or close releases them.
+	 */
+	if (!subs->pcm_substream)
+		snd_usb_hw_free(subs);
 	snd_usb_autosuspend(chip);
 }
 
@@ -1540,11 +1546,9 @@ static u32 uaudio_fixup_usb_token(u32 token)
 }
 
 /*
- * The ADSP and userspace (the generic USB audio HAL) can both drive the same
- * USB substream. Take the same subs->opened claim that snd_usb_pcm_open()
- * takes, so only one of them owns the endpoints at a time, and remember the
- * substreams the offload claimed so a stop request never frees endpoints
- * that an open PCM is still using.
+ * The generic USB audio HAL keeps the headset PCM open during calls, while
+ * the ADSP drives the same substream for the call audio. Remember which
+ * substreams the offload started, so a stop request only tears down those.
  */
 
 static bool uaudio_offload_owns(struct snd_usb_substream *subs)
@@ -1566,14 +1570,11 @@ static int uaudio_offload_claim(struct snd_usb_audio *chip,
 		return 0;
 
 	mutex_lock(&chip->mutex);
-	if (!subs->opened) {
-		for (i = 0; i < UAUDIO_MAX_OFFLOAD_SUBS; i++) {
-			if (!uaudio_offload_subs[i]) {
-				uaudio_offload_subs[i] = subs;
-				subs->opened = 1;
-				ret = 0;
-				break;
-			}
+	for (i = 0; i < UAUDIO_MAX_OFFLOAD_SUBS; i++) {
+		if (!uaudio_offload_subs[i]) {
+			uaudio_offload_subs[i] = subs;
+			ret = 0;
+			break;
 		}
 	}
 	mutex_unlock(&chip->mutex);
@@ -1587,10 +1588,8 @@ static void uaudio_offload_release(struct snd_usb_audio *chip,
 
 	mutex_lock(&chip->mutex);
 	for (i = 0; i < UAUDIO_MAX_OFFLOAD_SUBS; i++) {
-		if (uaudio_offload_subs[i] == subs) {
+		if (uaudio_offload_subs[i] == subs)
 			uaudio_offload_subs[i] = NULL;
-			subs->opened = 0;
-		}
 	}
 	mutex_unlock(&chip->mutex);
 }
@@ -1659,7 +1658,7 @@ static void handle_uaudio_stream_req(struct qmi_handle *handle,
 	if (req_msg->enable) {
 		ret = uaudio_offload_claim(chip, subs);
 		if (ret) {
-			uaudio_err("substream busy in userspace, not offloading\n");
+			uaudio_err("too many offloaded substreams\n");
 			goto response;
 		}
 
