@@ -149,6 +149,7 @@ qcom_stats.ko
 qcom_va_minidump.ko
 qfprom-sys.ko
 qmi_helpers.ko
+usb-audio-qmi-svc.ko
 qsee_ipc_irq_bridge.ko
 qti_pmic_glink.ko
 smp2p.ko

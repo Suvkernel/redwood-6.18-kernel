@@ -29,12 +29,12 @@
 #include <linux/usb/audio-v3.h>
 #include <linux/ipc_logging.h>
 
-#include "sound/usb/usbaudio.h"
-#include "sound/usb/card.h"
-#include "sound/usb/endpoint.h"
-#include "sound/usb/helper.h"
-#include "sound/usb/pcm.h"
-#include "sound/usb/power.h"
+#include "usbaudio.h"
+#include "card.h"
+#include "endpoint.h"
+#include "helper.h"
+#include "pcm.h"
+#include "power.h"
 #include "usb_audio_qmi_v01.h"
 #include <linux/usb/dwc3-msm.h>
 
@@ -110,6 +110,10 @@ struct uaudio_dev {
 };
 
 static struct uaudio_dev uadev[SNDRV_CARDS];
+
+/* substreams the ADSP currently owns, see uaudio_offload_claim() */
+#define UAUDIO_MAX_OFFLOAD_SUBS	8
+static struct snd_usb_substream *uaudio_offload_subs[UAUDIO_MAX_OFFLOAD_SUBS];
 
 struct uaudio_qmi_dev {
 	struct device *dev;
@@ -1090,7 +1094,7 @@ static int uaudio_send_disconnect_ind(struct snd_usb_audio *chip)
 static void uaudio_disconnect(struct snd_usb_audio *chip)
 {
 	struct uaudio_dev *dev;
-	int card_num;
+	int card_num, i;
 
 	if (!chip) {
 		uaudio_err("chip is NULL\n");
@@ -1117,6 +1121,11 @@ static void uaudio_disconnect(struct snd_usb_audio *chip)
 done:
 	if (dev->sb)
 		xhci_sideband_unregister(dev->sb);
+
+	for (i = 0; i < UAUDIO_MAX_OFFLOAD_SUBS; i++)
+		if (uaudio_offload_subs[i] &&
+		    uaudio_offload_subs[i]->stream->chip == chip)
+			uaudio_offload_subs[i] = NULL;
 
 	uadev[card_num].chip = NULL;
 	uadev[card_num].sb = NULL;
@@ -1499,6 +1508,93 @@ static int check_valid_request(struct qmi_uaudio_stream_req_msg_v01 *req_msg,
 	return 0;
 }
 
+/*
+ * The ADSP names the USB card with the dev_token that the audio HAL writes
+ * into the USB_AUDIO_RX/TX dev_token controls when the headset connects.
+ * HALs that leave USB devices to the generic USB module never get that
+ * connect event, so the token stays 0 and the ADSP asks for card 0, which
+ * is the onboard sound card. When the requested card is not a connected
+ * USB device and exactly one USB audio device is connected, use that one.
+ */
+static u32 uaudio_fixup_usb_token(u32 token)
+{
+	unsigned int card = (token & SND_PCM_CARD_NUM_MASK) >> 16;
+	int i, found = -1;
+
+	if (card < SNDRV_CARDS && uadev[card].chip)
+		return token;
+
+	for (i = 0; i < SNDRV_CARDS; i++) {
+		if (!uadev[i].chip || atomic_read(&uadev[i].chip->shutdown))
+			continue;
+		if (found >= 0)
+			return token;
+		found = i;
+	}
+
+	if (found < 0)
+		return token;
+
+	uaudio_dbg("card %u is not a USB device, using card %d\n", card, found);
+	return (token & ~SND_PCM_CARD_NUM_MASK) | ((u32)found << 16);
+}
+
+/*
+ * The ADSP and userspace (the generic USB audio HAL) can both drive the same
+ * USB substream. Take the same subs->opened claim that snd_usb_pcm_open()
+ * takes, so only one of them owns the endpoints at a time, and remember the
+ * substreams the offload claimed so a stop request never frees endpoints
+ * that an open PCM is still using.
+ */
+
+static bool uaudio_offload_owns(struct snd_usb_substream *subs)
+{
+	int i;
+
+	for (i = 0; i < UAUDIO_MAX_OFFLOAD_SUBS; i++)
+		if (uaudio_offload_subs[i] == subs)
+			return true;
+	return false;
+}
+
+static int uaudio_offload_claim(struct snd_usb_audio *chip,
+				struct snd_usb_substream *subs)
+{
+	int i, ret = -EBUSY;
+
+	if (uaudio_offload_owns(subs))
+		return 0;
+
+	mutex_lock(&chip->mutex);
+	if (!subs->opened) {
+		for (i = 0; i < UAUDIO_MAX_OFFLOAD_SUBS; i++) {
+			if (!uaudio_offload_subs[i]) {
+				uaudio_offload_subs[i] = subs;
+				subs->opened = 1;
+				ret = 0;
+				break;
+			}
+		}
+	}
+	mutex_unlock(&chip->mutex);
+	return ret;
+}
+
+static void uaudio_offload_release(struct snd_usb_audio *chip,
+				   struct snd_usb_substream *subs)
+{
+	int i;
+
+	mutex_lock(&chip->mutex);
+	for (i = 0; i < UAUDIO_MAX_OFFLOAD_SUBS; i++) {
+		if (uaudio_offload_subs[i] == subs) {
+			uaudio_offload_subs[i] = NULL;
+			subs->opened = 0;
+		}
+	}
+	mutex_unlock(&chip->mutex);
+}
+
 static void handle_uaudio_stream_req(struct qmi_handle *handle,
 			struct sockaddr_qrtr *sq,
 			struct qmi_txn *txn,
@@ -1515,6 +1611,7 @@ static void handle_uaudio_stream_req(struct qmi_handle *handle,
 
 	u8 pcm_card_num, pcm_dev_num, direction;
 	int info_idx = -EINVAL, datainterval = -EINVAL, ret = 0;
+	u32 orig_token;
 
 	uaudio_dbg("sq_node:%x sq_port:%x sq_family:%x\n", sq->sq_node,
 			sq->sq_port, sq->sq_family);
@@ -1524,6 +1621,8 @@ static void handle_uaudio_stream_req(struct qmi_handle *handle,
 	}
 
 	req_msg = (struct qmi_uaudio_stream_req_msg_v01 *)decoded_msg;
+	orig_token = req_msg->usb_token;
+	req_msg->usb_token = uaudio_fixup_usb_token(req_msg->usb_token);
 	if (!req_msg->audio_format_valid || !req_msg->bit_rate_valid ||
 	!req_msg->number_of_ch_valid || !req_msg->xfer_buff_size_valid) {
 		uaudio_err("invalid request msg\n");
@@ -1558,6 +1657,12 @@ static void handle_uaudio_stream_req(struct qmi_handle *handle,
 	uadev[pcm_card_num].ctrl_intf = chip->ctrl_intf;
 
 	if (req_msg->enable) {
+		ret = uaudio_offload_claim(chip, subs);
+		if (ret) {
+			uaudio_err("substream busy in userspace, not offloading\n");
+			goto response;
+		}
+
 		mutex_lock(&chip->mutex);
 		atomic_inc(&uadev[pcm_card_num].in_use);
 		mutex_unlock(&chip->mutex);
@@ -1577,9 +1682,16 @@ static void handle_uaudio_stream_req(struct qmi_handle *handle,
 			uaudio_dbg("enable process failed %d\n", ret);
 			atomic_dec(&uadev[pcm_card_num].in_use);
 			mutex_unlock(&chip->mutex);
+			uaudio_offload_release(chip, subs);
 		}
 
 	} else {
+		if (!uaudio_offload_owns(subs)) {
+			uaudio_dbg("stop for a substream not offloaded\n");
+			ret = -ENODEV;
+			goto response;
+		}
+
 		info = &uadev[pcm_card_num].info[info_idx];
 		if (info->data_ep_pipe) {
 			ep = usb_pipe_endpoint(uadev[pcm_card_num].udev,
@@ -1608,6 +1720,7 @@ static void handle_uaudio_stream_req(struct qmi_handle *handle,
 		}
 
 		disable_audio_stream(subs);
+		uaudio_offload_release(chip, subs);
 	}
 
 response:
@@ -1626,7 +1739,7 @@ response:
 		mutex_unlock(&chip->mutex);
 	}
 
-	resp.usb_token = req_msg->usb_token;
+	resp.usb_token = orig_token;
 	resp.usb_token_valid = 1;
 	resp.internal_status = ret;
 	resp.internal_status_valid = 1;
@@ -1688,6 +1801,7 @@ static void uaudio_qmi_disconnect(void)
 			}
 
 			disable_audio_stream(subs);
+			uaudio_offload_release(chip, subs);
 		}
 		atomic_set(&uadev[idx].in_use, 0);
 		uaudio_dev_cleanup(&uadev[idx]);
@@ -1831,9 +1945,10 @@ static int uaudio_qmi_plat_probe(struct platform_device *pdev)
 		return -ENODEV;
 	}
 
-	uaudio_qdev->domain = iommu_domain_alloc(pdev->dev.bus);
-	if (!uaudio_qdev->domain) {
-		dev_err(&pdev->dev, "failed to allocate iommu domain\n");
+	uaudio_qdev->domain = iommu_paging_domain_alloc(&pdev->dev);
+	if (IS_ERR(uaudio_qdev->domain)) {
+		dev_err(&pdev->dev, "failed to allocate iommu domain: %ld\n",
+			PTR_ERR(uaudio_qdev->domain));
 		return -ENODEV;
 	}
 

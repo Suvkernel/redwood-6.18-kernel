@@ -188,6 +188,7 @@ qcom_va_minidump.ko
 qcrypto-msm_dlkm.ko
 qfprom-sys.ko
 qmi_helpers.ko
+usb-audio-qmi-svc.ko
 qnoc-qos.ko
 qnoc-yupik.ko
 qpnp-lcdb-regulator.ko
